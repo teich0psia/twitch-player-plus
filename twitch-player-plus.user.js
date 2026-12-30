@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Player Plus
 // @namespace    https://github.com/teich0psia/twitch-player-plus
-// @version      0.4.0
+// @version      0.4.1
 // @description  Live rewind with synced chat and previews, latency pill with auto catch-up, and muted VOD audio recovery for the Twitch web player
 // @description:ja    Twitch の配信を巻き戻せるシークバー（チャット同期・プレビュー付き）、遅延の表示と自動追いつき、ミュートされたアーカイブの音声復元
 // @description:ko    Twitch 라이브 되감기(채팅 동기화 및 미리보기), 지연 시간 표시와 자동 따라잡기, 음소거된 다시보기 음성 복구
@@ -892,7 +892,8 @@
   }
 
   function updateChat(playback) {
-    if (replays && findChatList() !== chatList) switchChat(chat.replay); // Twitch built a new list
+    const rebuilt = replays > 0 && findChatList() !== chatList;
+    if (rebuilt) switchChat(chat.replay);
     const wanted = settings.chatSync && playback?.isRewound && !unlisted.has(playback.vodID) && chat.socket?.readyState === WebSocket.OPEN;
     if (!wanted) {
       if (!chat.replay) return;
@@ -900,7 +901,8 @@
       const held = chat.held;
       chat.held = [];
       switchChat(null);
-      if (playback?.channel === channel) feedChat(held);
+      // Without a player for a moment (an ad, a reload) this is still the same chat
+      if (playback ? playback.channel === channel : !rebuilt) feedChat(held);
       return;
     }
     const { vodID, channel, position } = playback;
