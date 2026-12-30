@@ -147,6 +147,8 @@ async function testLive(browser, channel, { unlisted = false } = {}) {
 
   check('rewind seek bar', await page.locator(seekbar).count() > 0);
   await chatIDs(page);
+  const chatLines = () => page.$$eval('.chat-scrollable-area__message-container > *', (all) => all.map((el) => el.innerText.trim()).filter(Boolean));
+  const log = (await chatLines()).slice(-5);
   const rewound = await rewindTo(page, 0.5);
   check('seek bar preview', rewound.previewed);
   check('rewind plays', rewound.moved > 2, `at ${rewound.from.toFixed(0)}s, pill ${await page.textContent(pill)}`);
@@ -167,6 +169,8 @@ async function testLive(browser, channel, { unlisted = false } = {}) {
   await page.click(pill);
   await page.waitForSelector('#pp-pill:not(.rewound)', { state: 'attached', timeout: 180_000 });
   check('back to live', (await resumes(page)).moved > 2, `pill ${await page.textContent(pill)}`);
+  const now = await chatLines();
+  check('chat log kept', log.every((line) => now.includes(line)), `${log.length} lines from before the rewind`);
   await closePage(page);
 }
 

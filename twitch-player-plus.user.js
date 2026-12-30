@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Player Plus
 // @namespace    https://github.com/teich0psia/twitch-player-plus
-// @version      0.3.0
+// @version      0.3.1
 // @description  Live rewind with synced chat and previews, latency pill with auto catch-up, and muted VOD audio recovery for the Twitch web player
 // @description:ja    Twitch の配信を巻き戻せるシークバー（チャット同期・プレビュー付き）、遅延の表示と自動追いつき、ミュートされたアーカイブの音声復元
 // @description:ko    Twitch 라이브 되감기(채팅 동기화 및 미리보기), 지연 시간 표시와 자동 따라잡기, 음소거된 다시보기 음성 복구
@@ -762,9 +762,19 @@
   const CHAT_CONTEXT = 30; // messages shown right after a seek
   const CHAT_AHEAD_S = 15;
   const CHAT_RETRY_MS = 5000;
-  const HELD_MAX = 60;
+  const HELD_MAX = 150; // about what the chat itself keeps
 
   const chat = { socket: null, replay: null, held: [] };
+
+  // Twitch shows a message ID only once. Rewinding over messages that are
+  // already in the chat needs new ones, or they would be missing.
+  const shownIDs = new Set();
+  const SHOWN_MAX = 5000;
+
+  function noteShown(id) {
+    shownIDs.add(id);
+    if (shownIDs.size > SHOWN_MAX) shownIDs.delete(shownIDs.values().next().value);
+  }
 
   window.WebSocket = class WebSocket extends window.WebSocket {
     constructor(url, protocols) {
@@ -776,7 +786,11 @@
   };
 
   function holdLiveMessages(event) {
-    if (!event.isTrusted || !chat.replay || typeof event.data !== 'string') return;
+    if (!event.isTrusted || typeof event.data !== 'string') return;
+    if (!chat.replay) {
+      for (const [, id] of event.data.matchAll(/[@;]id=([^; ]+)/g)) noteShown(id);
+      return;
+    }
     const lines = event.data.split('\r\n').filter(Boolean);
     const target = new RegExp(`^(?:@\\S+ )?\\S+ (?:PRIVMSG|USERNOTICE|CLEARMSG|CLEARCHAT) #${chat.replay.channel}(?: |$)`);
     const live = lines.filter((line) => target.test(line));
@@ -792,7 +806,9 @@
 
   const escapeTag = (value) => String(value).replace(/[\\; \r\n]/g, (c) => ({ '\\': '\\\\', ';': '\\:', ' ': '\\s', '\r': '\\r', '\n': '\\n' })[c]);
 
-  function toIrc({ id, createdAt, commenter, message }, channel, roomID) {
+  function toIrc({ id: originalID, createdAt, commenter, message }, channel, roomID) {
+    const id = shownIDs.has(originalID) ? crypto.randomUUID() : originalID;
+    noteShown(id);
     let text = '';
     const emotes = {};
     for (const fragment of message.fragments) {
@@ -847,36 +863,39 @@
     }
   }
 
-  function clearChat(channel) {
-    feedChat([`:tmi.twitch.tv CLEARCHAT #${channel}`]);
+  // A line in the chat that says where the messages below it come from. The log
+  // above stays: clearing it would be announced as a moderator's doing.
+  function markChat(channel, label) {
+    feedChat([`@msg-id=player_plus :tmi.twitch.tv NOTICE #${channel} :${label}`]);
   }
 
   function updateChat(playback) {
     const wanted = settings.chatSync && playback?.isRewound && !unlisted.has(playback.vodID) && chat.socket?.readyState === WebSocket.OPEN;
     if (!wanted) {
       if (!chat.replay) return;
-      const { channel } = chat.replay;
+      const { channel, started } = chat.replay;
       const held = chat.held;
       chat.replay = null;
       chat.held = [];
       if (playback?.channel === channel) {
-        clearChat(channel);
+        if (started) markChat(channel, translate('backToLive'));
         feedChat(held);
       }
       return;
     }
     const { vodID, channel, position } = playback;
+    if (!playback.player.getSyncTime()) return; // still loading, the position isn't known yet
     let replay = chat.replay;
     const jumped = replay && (position < replay.position - 1 || position > replay.position + 10);
     if (!replay || replay.vodID !== vodID || jumped) {
       replay = chat.replay = { vodID, channel, position, queue: [], seen: new Set(), loadedTo: position - 10, loading: false, retryAt: 0, started: false };
-      clearChat(channel);
     }
     replay.position = position;
     loadComments(replay);
     const due = replay.queue.findIndex((node) => node.contentOffsetSeconds > position);
     const ready = replay.queue.splice(0, due < 0 ? replay.queue.length : due);
     if (!ready.length) return;
+    if (!replay.started) markChat(channel, `⏪ ${formatDelay((Date.now() - Date.parse(ready.at(-1).createdAt)) / 1000)}`);
     feedChat((replay.started ? ready : ready.slice(-CHAT_CONTEXT)).map((node) => toIrc(node, channel, replay.roomID)));
     replay.started = true;
   }
