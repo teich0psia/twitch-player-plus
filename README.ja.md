@@ -10,7 +10,7 @@ Twitch の配信を巻き戻せるようにするユーザースクリプトで�
 2. [`twitch-player-plus.user.js`](https://raw.githubusercontent.com/teich0psia/twitch-player-plus/main/twitch-player-plus.user.js) を開き、インストールを確定します。以降の更新は自動です。
 3. Twitch を再読み込みします。Chrome で Tampermonkey を使う場合は、拡張機能の詳細画面で「ユーザー スクリプトを許可する」もオンにします。
 
-動作確認は Chrome で行っています。Firefox では未確認です。
+Chrome と Firefox で動作を確認しています。
 
 ## 機能
 
@@ -41,7 +41,7 @@ Twitch の配信を巻き戻せるようにするユーザースクリプトで�
 
 ## 動作確認済みの環境
 
-Chrome で、FrankerFaceZ および広告ブロッカーの [vaft](https://github.com/ryanbr/TwitchAdSolutions)、[TwitchAdBlock](https://github.com/scamorza/TwitchAdBlock) と併用できることを確認しています。Firefox では未確認です。
+Chrome と Firefox で動作を確認しています。自動テストは Chrome で行い、FrankerFaceZ および広告ブロッカーの [vaft](https://github.com/ryanbr/TwitchAdSolutions)、[TwitchAdBlock](https://github.com/scamorza/TwitchAdBlock) との併用も Chrome で確認しています。
 
 ## 表示言語
 

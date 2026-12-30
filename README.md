@@ -10,7 +10,7 @@ A single-file userscript (no dependencies) for the Twitch web player. It lets yo
 2. Open [`twitch-player-plus.user.js`](https://raw.githubusercontent.com/teich0psia/twitch-player-plus/main/twitch-player-plus.user.js) and confirm installation. Updates happen automatically.
 3. Reload Twitch. If you use Tampermonkey in Chrome, turn on **Allow User Scripts** on its extension details page.
 
-Tested in Chrome. Firefox is untested.
+Works in Chrome and Firefox.
 
 ## Features
 
@@ -41,7 +41,7 @@ Right-click the latency indicator to turn each option on or off:
 
 ## Compatibility
 
-Tested in Chrome alongside FrankerFaceZ, [vaft](https://github.com/ryanbr/TwitchAdSolutions), and [TwitchAdBlock](https://github.com/scamorza/TwitchAdBlock). Firefox is untested.
+Works in Chrome and Firefox. The automated tests run in Chrome, where it has also been tested alongside FrankerFaceZ, [vaft](https://github.com/ryanbr/TwitchAdSolutions), and [TwitchAdBlock](https://github.com/scamorza/TwitchAdBlock).
 
 ## Interface languages
 
