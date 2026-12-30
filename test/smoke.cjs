@@ -147,7 +147,7 @@ async function testLive(browser, channel, { unlisted = false } = {}) {
 
   check('rewind seek bar', await page.locator(seekbar).count() > 0);
   await chatIDs(page);
-  const chatLines = () => page.$$eval('.chat-scrollable-area__message-container > *', (all) => all.map((el) => el.innerText.trim()).filter(Boolean));
+  const chatLines = () => page.$$eval('.chat-scrollable-area__message-container > *', (all) => all.filter((el) => el.getClientRects().length).map((el) => el.innerText.trim()).filter(Boolean));
   const log = (await chatLines()).slice(-5);
   const rewound = await rewindTo(page, 0.5);
   check('seek bar preview', rewound.previewed);
@@ -163,6 +163,10 @@ async function testLive(browser, channel, { unlisted = false } = {}) {
     const sent = (await chatIDs(page)).slice(-5);
     const off = sent.map((t) => Math.abs(t - shown) / 1000);
     check('chat follows the video', sent.length > 0 && Math.max(...off) < 60, `${sent.length} messages, up to ${Math.max(...off).toFixed(0)}s off`);
+  }
+  if (!unlisted) {
+    const now = await chatLines();
+    check('live chat hidden while rewound', !log.some((line) => now.includes(line)), `${now.length} lines`);
   }
   await page.mouse.move(610, 410);
   await shot(page, `${channel}-rewound`);
