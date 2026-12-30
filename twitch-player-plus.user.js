@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Player Plus
 // @namespace    https://github.com/teich0psia/twitch-player-plus
-// @version      0.4.1
+// @version      0.4.2
 // @description  Live rewind with synced chat and previews, latency pill with auto catch-up, and muted VOD audio recovery for the Twitch web player
 // @description:ja    Twitch の配信を巻き戻せるシークバー（チャット同期・プレビュー付き）、遅延の表示と自動追いつき、ミュートされたアーカイブの音声復元
 // @description:ko    Twitch 라이브 되감기(채팅 동기화 및 미리보기), 지연 시간 표시와 자동 따라잡기, 음소거된 다시보기 음성 복구
@@ -553,6 +553,8 @@
       background: rgba(20,20,31,.95); color: #fff; font-size: 1.3rem; line-height: 1.5; white-space: nowrap; }
     .pp-popup label { display: flex; align-items: center; gap: .8rem; padding: .4rem 0; cursor: pointer; }
     [data-pp-hidden] { display: none !important; }
+    .chat-scrollable-area__message-container:has(> [data-pp-past]) { display: flex; flex-direction: column; }
+    [data-pp-past] { order: -1; }
     #pp-muted { position: absolute; inset: 0; pointer-events: none; }
     #pp-muted > i { position: absolute; top: 0; bottom: 0; min-width: 2px; background: #ef4444; }
     #pp-muted > i.recovered { background: #22c55e; }
@@ -761,12 +763,12 @@
   // them like any other message. The two logs share the chat's list: the lines
   // of the one that isn't playing are hidden.
 
-  const CHAT_CONTEXT = 30; // messages shown right after a seek
+  const CHAT_CONTEXT = 30; // messages shown right after a seek or the return to live
   const CHAT_AHEAD_S = 15;
   const CHAT_RETRY_MS = 5000;
   const HELD_MAX = 150; // about what the chat itself keeps
 
-  const chat = { socket: null, replay: null, held: [] };
+  const chat = { socket: null, replay: null, held: [], pastPrefix: null };
 
   window.WebSocket = class WebSocket extends window.WebSocket {
     constructor(url, protocols) {
@@ -859,9 +861,13 @@
     line.toggleAttribute('data-pp-hidden', !visible);
   }
 
-  function replayOf(line) {
+  function messageOf(line) {
     const fiber = line[Object.keys(line).find((k) => k.startsWith('__reactFiber$'))];
-    const id = String(fiber?.child?.memoizedProps?.message?.id ?? '');
+    return fiber?.child?.memoizedProps?.message;
+  }
+
+  function replayOf(line) {
+    const id = String(messageOf(line)?.id ?? '');
     return id.startsWith(REPLAY_ID) ? id : null;
   }
 
@@ -871,7 +877,10 @@
     for (const { addedNodes } of changes) {
       for (const line of addedNodes) {
         const id = line.nodeType === Node.ELEMENT_NODE && replayOf(line);
-        if (id) showLine(line, !!chat.replay && id.startsWith(chat.replay.idPrefix));
+        if (!id) continue;
+        const isPast = id.startsWith(chat.pastPrefix);
+        line.toggleAttribute('data-pp-past', isPast); // goes above the live log
+        showLine(line, chat.replay ? id.startsWith(chat.replay.idPrefix) : isPast);
       }
     }
   });
@@ -891,18 +900,43 @@
     chatLines.observe(chatList, { childList: true });
   }
 
+  const newReplay = (vodID, channel, position) => ({
+    idPrefix: `${REPLAY_ID}${++replays}-`, vodID, channel, position,
+    queue: [], seen: new Set(), loadedTo: position - 10, loading: false, retryAt: 0, started: false,
+  });
+
+  // The live log only has what was sent since the page was opened. Where that
+  // isn't much, the messages before it are taken from the recording.
+  async function fillPast({ vodID, channel }, held) {
+    const times = [...chatList?.children ?? []].filter((line) => !replayOf(line)).map(messageOf)
+      .filter((message) => message?.user).map((message) => Number(message.timestamp));
+    times.push(...held.map((line) => Number(/[@;]tmi-sent-ts=(\d+)[^ ]* \S+ PRIVMSG /.exec(line)?.[1])).filter(Boolean));
+    const missing = CHAT_CONTEXT - times.length;
+    if (missing <= 0) return;
+    const oldest = Math.min(Date.now(), ...times);
+    const past = newReplay(vodID, channel, 0);
+    chat.pastPrefix = past.idPrefix;
+    // Counted from the recording's end: the player's clock is off right after the return
+    const { video } = await gql('query($id:ID!){video(id:$id){lengthSeconds}}', { id: vodID });
+    await fetchComments(past, video.lengthSeconds - (Date.now() - oldest) / 1000 - 30);
+    if (chat.replay || chat.pastPrefix !== past.idPrefix) return;
+    feedChat(past.queue.filter((node) => Date.parse(node.createdAt) < oldest).slice(-missing).map((node) => toIrc(node, past)));
+  }
+
   function updateChat(playback) {
     const rebuilt = replays > 0 && findChatList() !== chatList;
     if (rebuilt) switchChat(chat.replay);
     const wanted = settings.chatSync && playback?.isRewound && !unlisted.has(playback.vodID) && chat.socket?.readyState === WebSocket.OPEN;
     if (!wanted) {
       if (!chat.replay) return;
-      const { channel } = chat.replay;
+      const last = chat.replay;
       const held = chat.held;
       chat.held = [];
       switchChat(null);
       // Without a player for a moment (an ad, a reload) this is still the same chat
-      if (playback ? playback.channel === channel : !rebuilt) feedChat(held);
+      if (playback ? playback.channel !== last.channel : rebuilt) return;
+      feedChat(held);
+      if (playback) fillPast(last, held).catch((e) => warn('chat before the live log', e));
       return;
     }
     const { vodID, channel, position } = playback;
@@ -910,7 +944,7 @@
     let replay = chat.replay;
     const jumped = replay && (position < replay.position - 1 || position > replay.position + 10);
     if (!replay || replay.vodID !== vodID || jumped) {
-      replay = { idPrefix: `${REPLAY_ID}${++replays}-`, vodID, channel, position, queue: [], seen: new Set(), loadedTo: position - 10, loading: false, retryAt: 0, started: false };
+      replay = newReplay(vodID, channel, position);
       switchChat(replay);
     }
     replay.position = position;
