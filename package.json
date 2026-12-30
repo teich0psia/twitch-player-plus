@@ -1,0 +1,13 @@
+{
+  "name": "twitch-player-plus",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:teich0psia/twitch-player-plus",
+  "scripts": {
+    "check": "node --check twitch-player-plus.user.js",
+    "smoke": "node test/smoke.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
